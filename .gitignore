@@ -1,0 +1,27 @@
+# Secretos - NUNCA subir a Git
+.env
+*.pem
+*.p12
+*.jks
+*.sso
+wallet/
+
+# Maven
+target/
+*.class
+*.jar
+!**/src/main/**
+!**/src/test/**
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Docker
+.dockerignore

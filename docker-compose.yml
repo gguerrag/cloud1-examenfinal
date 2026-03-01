@@ -1,0 +1,380 @@
+version: '3.8'
+
+# ================================================================
+# Sistema de Monitoreo de Transporte Publico
+# Cluster Kafka + Microservicios Spring Boot + Oracle Cloud
+# Compatible con AWS EC2 / Docker Lab
+# ================================================================
+
+networks:
+  transporte-net:
+    driver: bridge
+
+services:
+
+  # ==============================================================
+  # ZOOKEEPER CLUSTER (3 NODOS)
+  # ==============================================================
+
+  zookeeper-1:
+    image: confluentinc/cp-zookeeper:7.6.1
+    hostname: zookeeper-1
+    container_name: zookeeper-1
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_SERVER_ID: 1
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  zookeeper-2:
+    image: confluentinc/cp-zookeeper:7.6.1
+    hostname: zookeeper-2
+    container_name: zookeeper-2
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    environment:
+      ZOOKEEPER_SERVER_ID: 2
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  zookeeper-3:
+    image: confluentinc/cp-zookeeper:7.6.1
+    hostname: zookeeper-3
+    container_name: zookeeper-3
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    environment:
+      ZOOKEEPER_SERVER_ID: 3
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+      ZOOKEEPER_INIT_LIMIT: 10
+      ZOOKEEPER_SYNC_LIMIT: 5
+      ZOOKEEPER_SERVERS: zookeeper-1:2888:3888;zookeeper-2:2888:3888;zookeeper-3:2888:3888
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181 | grep imok"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # ==============================================================
+  # KAFKA CLUSTER (3 BROKERS)
+  # NOTA EC2: KAFKA_ADVERTISED_LISTENERS debe incluir la IP publica
+  # de la instancia EC2. Usar la variable EXTERNAL_IP en el .env
+  # ==============================================================
+
+  kafka-1:
+    image: confluentinc/cp-kafka:7.6.1
+    hostname: kafka-1
+    container_name: kafka-1
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      # PLAINTEXT: comunicacion interna entre contenedores
+      # PLAINTEXT_HOST: comunicacion desde el host / EC2 exterior
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092,PLAINTEXT_HOST://${EXTERNAL_IP:-localhost}:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_SEGMENT_BYTES: 1073741824
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 20s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+
+  kafka-2:
+    image: confluentinc/cp-kafka:7.6.1
+    hostname: kafka-2
+    container_name: kafka-2
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
+        condition: service_healthy
+    ports:
+      - "9093:9092"
+      - "29093:29093"
+    environment:
+      KAFKA_BROKER_ID: 2
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,PLAINTEXT_HOST://${EXTERNAL_IP:-localhost}:29093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 20s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+
+  kafka-3:
+    image: confluentinc/cp-kafka:7.6.1
+    hostname: kafka-3
+    container_name: kafka-3
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      zookeeper-1:
+        condition: service_healthy
+      zookeeper-2:
+        condition: service_healthy
+      zookeeper-3:
+        condition: service_healthy
+    ports:
+      - "9094:9092"
+      - "29094:29094"
+    environment:
+      KAFKA_BROKER_ID: 3
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-1:2181,zookeeper-2:2181,zookeeper-3:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,PLAINTEXT_HOST://${EXTERNAL_IP:-localhost}:29094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 20s
+      timeout: 15s
+      retries: 5
+      start_period: 60s
+
+  # ==============================================================
+  # KAFKA TOPIC INITIALIZER
+  # Crea los topics al inicio con la configuracion correcta
+  # ==============================================================
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: kafka-init
+    networks:
+      - transporte-net
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command: |
+      "
+      echo 'Esperando que Kafka este listo...'
+      sleep 10
+      echo 'Creando topic ubicaciones_vehiculos...'
+      kafka-topics --bootstrap-server kafka-1:9092 \
+        --create --if-not-exists \
+        --topic ubicaciones_vehiculos \
+        --partitions 3 \
+        --replication-factor 3 \
+        --config retention.ms=86400000
+
+      echo 'Creando topic horarios...'
+      kafka-topics --bootstrap-server kafka-1:9092 \
+        --create --if-not-exists \
+        --topic horarios \
+        --partitions 3 \
+        --replication-factor 3 \
+        --config retention.ms=86400000
+
+      echo 'Topics creados:'
+      kafka-topics --bootstrap-server kafka-1:9092 --list
+      echo 'kafka-init completado.'
+      "
+    restart: on-failure
+
+  # ==============================================================
+  # KAFKA UI
+  # Acceder en: http://EC2-IP:8085
+  # ==============================================================
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: kafka-ui
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    ports:
+      - "8085:8080"
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: transporte-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_CLUSTERS_0_READONLY: "false"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ==============================================================
+  # MICROSERVICIO 1: PRODUCER DE UBICACIONES
+  # Puerto: 8081
+  # Publica ubicaciones GPS cada 10 segundos para BUS-01, BUS-02, BUS-03
+  # ==============================================================
+
+  producer-ubicacion:
+    build:
+      context: ./producer-ubicacion
+      dockerfile: Dockerfile
+    container_name: producer-ubicacion
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      TOPIC_UBICACIONES: ubicaciones_vehiculos
+      PRODUCER_VEHICULOS: BUS-01,BUS-02,BUS-03
+      PRODUCER_INTERVALO_MS: 10000
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/api/ubicaciones/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ==============================================================
+  # MICROSERVICIO 2: PROCESADOR DE HORARIOS
+  # Puerto: 8082
+  # Consume ubicaciones_vehiculos -> calcula paradero/ETA -> publica en horarios
+  # ==============================================================
+
+  producer-horario:
+    build:
+      context: ./producer-horario
+      dockerfile: Dockerfile
+    container_name: producer-horario
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: 8082
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      TOPIC_UBICACIONES: ubicaciones_vehiculos
+      TOPIC_HORARIOS: horarios
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ==============================================================
+  # MICROSERVICIO 3: MONITOR ORACLE
+  # Puerto: 8083
+  # Consume ambos topics y persiste en Oracle Cloud
+  # Genera resumen diario a las 23:59
+  # ==============================================================
+
+  ms-monitor-oracle:
+    build:
+      context: ./ms-monitor-oracle
+      dockerfile: Dockerfile
+    container_name: ms-monitor-oracle
+    restart: unless-stopped
+    networks:
+      - transporte-net
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "8083:8083"
+    env_file:
+      - .env
+    environment:
+      SERVER_PORT: 8083
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      TOPIC_UBICACIONES: ubicaciones_vehiculos
+      TOPIC_HORARIOS: horarios
+      TNS_ADMIN: /app/wallet
+      APP_TIMEZONE: America/Santiago
+      REPORTE_DIR: /app/reportes
+    volumes:
+      - reportes_data:/app/reportes
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8083/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+volumes:
+  reportes_data:
+    driver: local
